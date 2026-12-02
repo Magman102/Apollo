@@ -86,6 +86,17 @@ func runSetup(cfgPath string, ci bool) error {
 	}
 
 	if ci {
+		// Check that the login made for Apollo's settings page works.
+		if st.madeCreds {
+			web := newApolloWeb("https://localhost:47990")
+			var err error
+			waitFor(90*time.Second, func() bool { err = web.login(ctx, st.apolloUser, st.apolloPass); return err == nil })
+			if err != nil {
+				c.warn("Apollo's settings page didn't accept the new login: %v", err)
+			} else {
+				c.ok("Signed in to Apollo's settings page with the new login")
+			}
+		}
 		c.ok("Install steps finished (test mode stops here)")
 		return nil
 	}
