@@ -164,7 +164,7 @@ func TestStatusAndNvidiaParse(t *testing.T) {
 func TestConfigCreatedWithToken(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "c", "config.json")
 	cfg, created, err := loadConfig(p)
-	if err != nil || !created || len(cfg.Token) < 32 || cfg.Port != 47900 {
+	if err != nil || !created || len(normalizeToken(cfg.Token)) < 20 || cfg.Port != 47900 {
 		t.Fatalf("%v %v %+v", err, created, cfg)
 	}
 	cfg2, created2, _ := loadConfig(p)

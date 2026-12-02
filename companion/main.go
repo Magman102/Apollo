@@ -6,9 +6,7 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,12 +16,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 type Root struct {
 	Name string `json:"name"`
@@ -51,14 +50,6 @@ func defaultConfigPath() string {
 		return filepath.Join(pd, "PCRemoteCompanion", "config.json")
 	}
 	return filepath.Join(os.TempDir(), "pcremote-companion", "config.json")
-}
-
-func newToken() string {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return hex.EncodeToString(b)
 }
 
 // loadConfig reads the config, creating a default one (with a fresh token)
@@ -142,8 +133,8 @@ func (s *Server) authorized(r *http.Request) bool {
 	if !strings.HasPrefix(h, p) {
 		return false
 	}
-	got := []byte(strings.TrimSpace(h[len(p):]))
-	return subtle.ConstantTimeCompare(got, []byte(s.cfg.Token)) == 1
+	got := []byte(normalizeToken(h[len(p):]))
+	return subtle.ConstantTimeCompare(got, []byte(normalizeToken(s.cfg.Token))) == 1
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -265,11 +256,14 @@ func usage() {
 	fmt.Fprintf(os.Stderr, `PC Remote Companion %s
 
 Usage:
+  PCRemoteSetup.exe              (double-click) set up everything on this PC
+  pcremote-companion setup       same as double-clicking
   pcremote-companion run         run in this window (for testing)
   pcremote-companion install     install and start the Windows service, add the firewall rule
   pcremote-companion uninstall   stop and remove the service and firewall rule
   pcremote-companion token       print the token to enter in the iPhone app
   pcremote-companion new-token   make a new token (the app must be updated)
+  pcremote-companion version     print the version
 
 Options:
   -config PATH   config file (default %s)
@@ -287,7 +281,19 @@ func main() {
 	}
 
 	cmd := flag.Arg(0)
+	if cmd == "" && runtime.GOOS == "windows" {
+		// Double-clicked: run the setup wizard.
+		cmd = "setup"
+	}
 	switch cmd {
+	case "setup":
+		ci := flag.Arg(1) == "--ci"
+		if err := runSetup(*cfgPath, ci); err != nil {
+			fmt.Fprintln(os.Stderr, "Setup failed:", err)
+			os.Exit(1)
+		}
+	case "version":
+		fmt.Println(version)
 	case "run":
 		cfg, created, err := loadConfig(*cfgPath)
 		if err != nil {
