@@ -1,0 +1,92 @@
+name: PC Remote Companion
+
+on:
+  push:
+    paths: ['companion/**', '.github/workflows/companion.yml']
+  pull_request:
+    paths: ['companion/**', '.github/workflows/companion.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache-dependency-path: companion/go.sum
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Vet for Windows
+        run: GOOS=windows GOARCH=amd64 go vet ./...
+      - name: Build Windows exe
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o PCRemoteSetup.exe .
+          cp PCRemoteSetup.exe pcremote-companion.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCRemoteSetup
+          path: |
+            companion/PCRemoteSetup.exe
+            companion/pcremote-companion.exe
+
+  # Runs the real install steps (Apollo, Tailscale, Companion) on a clean
+  # Windows machine. Sign-in, Windscribe and pairing need a person, so the
+  # test mode stops before them.
+  windows-install-test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PCRemoteSetup
+      - name: Run setup in test mode
+        shell: pwsh
+        run: |
+          .\PCRemoteSetup.exe version
+          .\PCRemoteSetup.exe setup --ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check what it installed
+        shell: pwsh
+        run: |
+          $ok = $true
+          foreach ($p in @("$env:ProgramFiles\Apollo\sunshine.exe", "$env:ProgramFiles\Tailscale\tailscale.exe", "$env:ProgramFiles\PCRemoteCompanion\pcremote-companion.exe")) {
+            if (Test-Path $p) { "found $p" } else { "MISSING $p"; $ok = $false }
+          }
+          foreach ($s in @("ApolloService", "Tailscale", "PCRemoteCompanion")) {
+            $svc = Get-Service -Name $s -ErrorAction SilentlyContinue
+            if ($svc) { "$s : $($svc.Status) ($($svc.StartType))" } else { "MISSING service $s"; $ok = $false }
+          }
+          Get-NetFirewallRule -DisplayName "PC Remote Companion (Tailscale only)" | Select-Object DisplayName, Enabled, Direction
+          if (-not $ok) { exit 1 }
+      - name: Run setup again (should find everything done)
+        shell: pwsh
+        run: |
+          .\PCRemoteSetup.exe setup --ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  publish:
+    needs: [build, windows-install-test]
+    if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PCRemoteSetup
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "pc-remote-setup-${{ github.run_number }}" PCRemoteSetup.exe pcremote-companion.exe \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "PC Remote Setup build ${{ github.run_number }}" \
+            --notes "Download PCRemoteSetup.exe on the PC and double-click it. It installs and connects Apollo, Tailscale and PC Remote Companion, helps with Windscribe, and pairs the iPhone app. Run it again any time to check or repair the setup." \
+            --latest=false
