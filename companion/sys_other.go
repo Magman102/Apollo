@@ -24,12 +24,7 @@ func serviceRunning(string) (bool, error) {
 }
 func installService(string, *Config) error { return errors.New("Windows only") }
 
-var powerHook func(action string, delay int) error
-
 func power(action string, delay int) error {
-	if powerHook != nil {
-		return powerHook(action, delay)
-	}
 	return errors.New("power actions are Windows only")
 }
 

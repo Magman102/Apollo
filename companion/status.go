@@ -152,6 +152,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, resp)
 }
 
+// powerHook replaces the real power action in tests.
+var powerHook func(action string, delay int) error
+
 // handlePower: POST {"action":"restart"|"shutdown"|"cancel","delay_s":N}
 func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -176,7 +179,11 @@ func (s *Server) handlePower(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "action must be restart, shutdown or cancel")
 		return
 	}
-	if err := power(req.Action, req.DelayS); err != nil {
+	doPower := power
+	if powerHook != nil {
+		doPower = powerHook
+	}
+	if err := doPower(req.Action, req.DelayS); err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
