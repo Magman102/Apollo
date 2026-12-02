@@ -1,0 +1,44 @@
+name: PC Remote Companion
+
+on:
+  push:
+    paths: ['companion/**', '.github/workflows/companion.yml']
+  pull_request:
+    paths: ['companion/**', '.github/workflows/companion.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: companion/go.sum
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Vet for Windows
+        run: GOOS=windows GOARCH=amd64 go vet ./...
+      - name: Build Windows exe
+        run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o pcremote-companion.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pcremote-companion
+          path: companion/pcremote-companion.exe
+      - name: Publish release
+        if: github.event_name != 'pull_request' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "companion-${{ github.run_number }}" pcremote-companion.exe \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "PC Remote Companion build ${{ github.run_number }}" \
+            --notes "Windows helper for the PC Remote iPhone app. Install from an Administrator terminal: pcremote-companion.exe install" \
+            --latest=false
